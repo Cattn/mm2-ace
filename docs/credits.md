@@ -7,4 +7,4 @@
 
 AI agents were used for the code reading, tools and input searches.
 
-I haven't found anything earlier on the crash left of Heat Man's stage or on using the buttons to jump to the ending, but I can't rule it out.
+I haven't found anything earlier on the crash left of Heat Man's stage or on using the buttons to jump to the ending, but it may still exist.
