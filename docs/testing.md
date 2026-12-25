@@ -46,7 +46,7 @@ The CPU's clock is the master clock divided by 12, and the picture chip's is div
 
 So it works on all 4 alignments. On points 10 and 11 the wall doesn't break. Everywhere it does, he gets back alive with 20 health and the jump works.
 
-- **How it was judged:** by RAM. Camera, room edge, health and both controllers were logged on every frame from 13,340 to 13,460. On the 10 that work, they match a run that reaches the ending in the emulator in `emu/`. When the last step misses, the game resets and clears its RAM.
+- **How it was judged:** by watching the CPU. On all 10, the read at `$36A4` gives `$20` in line 62, dots 243 to 245, and the CPU then runs `$C269`. Points 0, 4 and 7 were also played on with screenshots, and all three reach clean staff credits.
 - **Settings:** work RAM all `$00`, and the inputs start one frame later than in the file.
 
 ## Running the checks
