@@ -1,0 +1,7 @@
+rom/
+third_party/
+work/
+target/
+__pycache__/
+*.nes
+*.sav
