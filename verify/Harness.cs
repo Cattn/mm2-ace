@@ -529,6 +529,13 @@ static class Program
         o.GetType().GetMethod(m, BindingFlags.Instance | BindingFlags.NonPublic | BindingFlags.Public).Invoke(o, p);
     }
 
+    static byte[] Pattern(string h)
+    {
+        var b = new byte[h.Length / 2];
+        for (int i = 0; i < b.Length; i++) b[i] = Convert.ToByte(h.Substring(2 * i, 2), 16);
+        return b;
+    }
+
     static int Run(string[] a)
     {
         typeof(NES).Assembly.GetType("BizHawk.Emulation.Cores.Nintendo.NES.BootGodDb").GetMethod("Initialize").Invoke(null, new object[] { Path.GetFullPath(ThirdParty + "/bizhawk/gamedb") });
@@ -540,13 +547,15 @@ static class Program
         int t0 = int.Parse(Opt(a, "--trace-from", "-1"));
         int t1 = int.Parse(Opt(a, "--trace-to", "-1"));
         int every = int.Parse(Opt(a, "--every", "0"));
-        byte ram = Convert.ToByte(Opt(a, "--ram", "FF"), 16);
+        string fill = Opt(a, "--ram", "default");
+        byte ram = fill == "default" || fill.StartsWith("@") ? (byte)0 : Convert.ToByte(fill.Substring(0, 2), 16);
+        byte[] pattern = fill == "default" ? new byte[0] : fill.StartsWith("@") ? File.ReadAllBytes(fill.Substring(1)) : Pattern(fill);
         var shots = new HashSet<string>(Opt(a, "--shots", "").Split(','));
         var comm = new CoreComm(delegate(string m) { Console.WriteLine("msg " + m); }, delegate(string m, int? d) { }, new Files(), CoreComm.CorePreferencesFlags.None, null);
         var ss = new NES.NESSyncSettings();
         var pat = typeof(NES.NESSyncSettings).GetProperty("InitialWRamStatePattern");
-        if (pat != null) pat.SetValue(ss, new byte[] { ram }, null);
-        else typeof(NES.NESSyncSettings).GetField("InitialWRamStatePattern").SetValue(ss, new byte[] { ram });
+        if (pat != null) pat.SetValue(ss, pattern, null);
+        else typeof(NES.NESSyncSettings).GetField("InitialWRamStatePattern").SetValue(ss, pattern);
         ss.Controls.NesRightPort = "ControllerNES";
         var gi = new GameInfo();
         gi.Name = "mm2";

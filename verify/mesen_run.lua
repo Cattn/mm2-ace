@@ -15,6 +15,21 @@ local function pad(s, i)
   return t
 end
 local f = 0
+local fill = l[5] or "00000000FFFFFFFF"
+local filled = false
+if fill and fill ~= "" then
+  local id
+  id = emu.addMemoryCallback(function()
+    if filled then return end
+    filled = true
+    local n = #fill // 2
+    for i = 0, 0x7FF do
+      local k = i % n
+      emu.write(i, tonumber(fill:sub(2 * k + 1, 2 * k + 2), 16), cram)
+    end
+    out:write(string.format("filled at frame %d, $67 is %02X\n", f, emu.read(0x67, cram)))
+  end, emu.callbackType.exec, 0x8000, 0xFFFF)
+end
 emu.addEventCallback(function()
   local i = f + shift
   if i >= 0 then

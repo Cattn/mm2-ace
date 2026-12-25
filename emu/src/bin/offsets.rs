@@ -8,6 +8,7 @@ fn main() {
     let a: Vec<String> = std::env::args().skip(1).collect();
     let l: Vec<Vec<u8>> = std::fs::read_to_string(&a[0]).unwrap().lines().map(|x| un(x.trim())).collect();
     let rom = Rom::load(&mm2emu::rom_path());
+    let strict = a.get(3).map_or(false, |x| x == "strict");
     let next = std::sync::atomic::AtomicU32::new(0);
     let out = std::sync::Mutex::new(vec![]);
     let (from, count): (u32, u32) = (a[1].parse().unwrap(), a[2].parse().unwrap());
@@ -20,8 +21,11 @@ fn main() {
                     return;
                 }
                 let k = from + z;
-                let mut n = Nes::new(rom.clone(), std::env::var("RAMFILL").map_or(0, |x| x.parse().unwrap()), k, 1);
+                let mut n = Nes::new(rom.clone(), 0, k, 1);
                 n.dmc_timer = 1014;
+                default_ram(&mut n);
+                n.eval_keep = strict;
+                n.eval_shift = -(strict as i32);
                 let (mut wall, mut back, mut crash, mut read, mut end) = (0u8, false, None, 0u8, false);
                 for i in 0..l[0].len() + 12 {
                     n.pads = [l[0].get(i).copied().unwrap_or(0), l[1].get(i).copied().unwrap_or(0)];

@@ -14,11 +14,11 @@ Flash Man is beaten first because he gives Item 3, which is needed for the lag a
 
 Addresses are for the Japanese version. `F:` is the fixed bank at `$C000`, `E:` is bank `$0E` at `$8000`. Frame numbers count from 0 at power-on, as Mesen shows them.
 
-### 1. The opening (frames 0 to 10,031)
+### 1. The opening (frames 0 to 10,041)
 
-These are the inputs of Shinryuu's published run [4410M](https://tasvideos.org/4410M): menus, Flash Man, and Heat Man's stage up to the ladder on screen `$08`. They were replayed per controller read, because that run was made in an emulator with different lag frames.
+These are the inputs of Shinryuu's published run [4410M](https://tasvideos.org/4410M): menus, Flash Man, and Heat Man's stage up to the ladder on screen `$08`. The first 10 frames are blank, because with the default power-on memory the game starts 10 frames later (see [testing](testing.md)). They were replayed per controller read, because that run was made in an emulator with different lag frames.
 
-### 2. Breaking the wall (frame 11,264)
+### 2. Breaking the wall (frame 11,274)
 
 The room's first and last screen are kept in `$14` and `$15`. When he climbs back to an earlier room, the game works out a new `$14`:
 
@@ -56,20 +56,20 @@ This run hits the second switch. The interrupt lands at `F:C011`, the music retu
 The window is 22 CPU cycles wide. To hit it, the game's work for that frame has to run about 29,650 cycles, nearly a whole frame of 29,780. A normal busy frame here reaches about 20,000. The rest comes from sound and position:
 
 - **The heavy music frame.** Every 768 frames Heat Man's music starts many notes at once. Every second one of those is about 1,000 cycles heavier than the other: 9,658 against 8,615.
-- **The block sounds.** Screen `$08` has appearing blocks. Two of them appear on the same frame and each queues sound `$3C`. Opening the weapon menu stops the blocks but not the music, so pausing (frames 10,130 and 10,233) lines the pair up. In the run both sounds are queued on frame 11,263, one before the crossing.
-- **Item 3.** It is launched on frame 11,172 and is still alive at the crossing.
+- **The block sounds.** Screen `$08` has appearing blocks. Two of them appear on the same frame and each queues sound `$3C`. Opening the weapon menu stops the blocks but not the music, so pausing (frames 10,140 and 10,243) lines the pair up. In the run both sounds are queued on frame 11,273, one before the crossing.
+- **Item 3.** It is launched on frame 11,182 and is still alive at the crossing.
 
 On the crossing frame, interrupt and sound code take 11,460 cycles and the lookup starts 29,660 cycles after the interrupt.
 
-### 3. The walk back (frames 11,265 to 13,175)
+### 3. The walk back (frames 11,275 to 13,185)
 
-He arrives on screen `$07`, the end of the first room, with full health. The way left needs Item 3 for a wall 96 pixels high and for two gaps. He loses 4 health on the way. On frame 13,175 the camera passes screen `$00` and wraps to `$FF`.
+He arrives on screen `$07`, the end of the first room, with full health. The way left needs Item 3 for a wall 96 pixels high and for two gaps. He loses 4 health on the way. On frame 13,185 the camera passes screen `$00` and wraps to `$FF`.
 
 ### 4. What is left of the stage
 
 The game spawns enemies by comparing the camera's screen number with a sorted table for the stage. Screen `$FF` is higher than every entry, so it reads on into the data after the table. Heat Man's stage and Wily's first stage share a bank, so the objects found there include parts of the Mecha Dragon, types `$63`, `$64` and `$67`.
 
-### 5. The hit (frame 13,355)
+### 5. The hit (frame 13,365)
 
 The dragon's code ends like this:
 
@@ -92,7 +92,7 @@ E:B9B1  LDA #$8B
 
 X is the object's slot. On contact, the hurt routine also creates the small effect shown when he is hurt, type `$24`, in slot `$0E`, and leaves X pointing at it. So the dragon part, a type `$63` in slot `$1B`, writes its flags onto the effect.
 
-This run takes the first branch. The dragon's setup code already set the boss ID to `$08` when it loaded on frame 13,172, so the effect's flags go from `$80` to `$8B`. The other path would do the same job, because `ORA #$23` sets bit 1 too.
+This run takes the first branch. The dragon's setup code already set the boss ID to `$08` when it loaded on frame 13,182, so the effect's flags go from `$80` to `$8B`. The other path would do the same job, because `ORA #$23` sets bit 1 too.
 
 Bit 1 of that byte means "this is a weapon shot". On the next frame the shot loop finds it:
 
@@ -114,7 +114,7 @@ F:DCFE  LDA $0400,X    ; type, $24
 
 Index `$F5` reads far past both tables and gives **`$36A0`**.
 
-### 6. Running the picture chip's registers (frame 13,356)
+### 6. Running the picture chip's registers (frame 13,366)
 
 `$36A0` to `$36A7` are a mirror of the picture chip's registers, `$2000` to `$2007`. The CPU treats whatever it reads there as instructions. Most of these registers can't be read, and give back the last byte that went to or from the chip instead. At this point that is `$91`, from the game's last write.
 
@@ -134,7 +134,7 @@ The flags are clear because the crash happens in line 62. Vblank ended before th
 
 Out of all 256 possible values, only `$20` gets to the buttons.
 
-While the screen is being drawn, `$2004` returns the sprite byte the chip is looking at right then. The health bar is made of sprites at fixed heights, and one of them always sits at `$20`. This run crashes late in line 62. By then the chip has gone through all 64 sprites, and on every second dot it returns the height of the last one in the list, the `$20` piece.
+While the screen is being drawn, `$2004` returns the sprite byte the chip is looking at right then. The health bar is made of sprites at fixed heights, and one of them always sits at `$20`. This run crashes late in line 62. By then the chip has gone through all 64 sprites, and most reads there give the height of the last one in the list, the `$20` piece.
 
 ### 7. The buttons as code
 

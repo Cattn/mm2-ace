@@ -6,6 +6,7 @@ fn main() {
     let l: Vec<Vec<u8>> = std::fs::read_to_string(&a[0]).unwrap().lines().map(|x| un(x.trim())).collect();
     let mut n = Nes::new(Rom::load(&mm2emu::rom_path()), 0, a.get(2).map_or(0, |x| x.parse().unwrap()), 1);
     n.dmc_timer = 1014;
+    mm2emu::default_ram(&mut n);
     n.log_on = true;
     let mut o = vec![];
     let mut c = 0;

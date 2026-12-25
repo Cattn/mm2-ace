@@ -115,6 +115,7 @@ pub struct Nes {
     pub fb: Vec<u8>,
     pub parity: u64,
     pub eval_shift: i32,
+    pub eval_keep: bool,
 }
 
 impl Nes {
@@ -209,6 +210,7 @@ impl Nes {
             fb: vec![0; 256 * 240],
             parity,
             eval_shift: 0,
+            eval_keep: false,
         };
         n.remap();
         n.tick(0);
@@ -842,7 +844,9 @@ impl Nes {
                 continue;
             }
             if !wr {
-                val = so[(si * 4) & 0x1F];
+                if si >= 8 || !self.eval_keep {
+                    val = so[(si * 4) & 0x1F];
+                }
                 oi += 4;
                 continue;
             }
