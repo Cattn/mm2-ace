@@ -57,7 +57,7 @@ The window is 22 CPU cycles wide. To hit it, the game's work for that frame has 
 
 - **The heavy music frame.** Every 768 frames Heat Man's music starts many notes at once. Every second one of those is about 1,000 cycles heavier than the other: 9,658 against 8,615.
 - **The block sounds.** Screen `$08` has appearing blocks. Two of them appear on the same frame and each queues sound `$3C`. Opening the weapon menu stops the blocks but not the music, so pausing (frames 10,130 and 10,233) lines the pair up. In the run both sounds are queued on frame 11,263, one before the crossing.
-- **Item 3.** It is launched on frame 11,172 and is still alive at the crossing. In the earlier normal-shot tests the best crossing fell about 500 cycles short.
+- **Item 3.** It is launched on frame 11,172 and is still alive at the crossing.
 
 On the crossing frame, interrupt and sound code take 11,460 cycles and the lookup starts 29,660 cycles after the interrupt.
 
@@ -75,12 +75,24 @@ The dragon's code ends like this:
 
 ```
 E:B998  JSR $EE98      ; check for contact with the player
-        ...
+        LDA $B3        ; boss ID
+        CMP #$08       ; the Mecha Dragon?
+        BEQ $B9B1
+        LDA $0400,X    ; object type
+        CMP #$69
+        BEQ $B9B1
+        LDA $0420,X
+        ORA #$23
+        STA $0420,X
+        RTS
 E:B9B1  LDA #$8B
         STA $0420,X    ; its own flags
+        RTS
 ```
 
-X is the object's slot. On contact, the hurt routine also creates the small effect shown when he is hurt, type `$24`, in slot `$0E`, and leaves X pointing at it. The dragon part then writes its flags `$8B` onto the effect.
+X is the object's slot. On contact, the hurt routine also creates the small effect shown when he is hurt, type `$24`, in slot `$0E`, and leaves X pointing at it. So the dragon part, a type `$63` in slot `$1B`, writes its flags onto the effect.
+
+This run takes the first branch. The dragon's setup code already set the boss ID to `$08` when it loaded on frame 13,172, so the effect's flags go from `$80` to `$8B`. The other path would do the same job, because `ORA #$23` sets bit 1 too.
 
 Bit 1 of that byte means "this is a weapon shot". On the next frame the shot loop finds it:
 
@@ -104,13 +116,25 @@ Index `$F5` reads far past both tables and gives **`$36A0`**.
 
 ### 6. Running the picture chip's registers (frame 13,356)
 
-`$36A0` is a mirror of the picture chip's registers at `$2000`. The CPU treats whatever it reads there as instructions. The first two are harmless. The third is read from `$36A4`, a mirror of `$2004`, the sprite memory port.
+`$36A0` to `$36A7` are a mirror of the picture chip's registers, `$2000` to `$2007`. The CPU treats whatever it reads there as instructions. Most of these registers can't be read, and give back the last byte that went to or from the chip instead. At this point that is `$91`, from the game's last write.
 
-If `$2004` returns **`$20`**, that is the opcode for `JSR`. The next two reads return the same leftover value, so the CPU sees `20 20 20` = `JSR $2020`. At `$2020` the same thing happens, except that the third byte now comes from the status register `$2002`, which reads `$00` there. That gives `20 20 00` = **`JSR $0020`**.
+| Address | Bytes read | Instruction | Effect |
+|---|---|---|---|
+| `$36A0` | `91 91` | `STA ($91),Y` | writes `$36` to `$00F5` |
+| `$36A2` | `11 11` | `ORA ($11),Y` | none, A stays `$36` |
+| `$36A4` | `20 20 20` | `JSR $2020` | |
+| `$2020` | `20 20 00` | `JSR $0020` | |
+
+- **`$36A0`:** `$91` and `$92` hold `$0000` and Y is still `$F5` from the table lookup, so the write lands on `$00F5`. The game overwrites that byte within a frame of the jump to the ending.
+- **`$36A2`:** the first byte comes from the status register `$2002`. Its top three bits are vblank, sprite 0 hit and sprite overflow, and the lower five are left over from `$91`. All three flags are clear, so it reads `$11`.
+- **`$36A4`:** this is `$2004`, the sprite memory port. It has to return **`$20`**, the opcode for `JSR`. The next two reads give the same leftover value.
+- **`$2020`:** another mirror of `$2000`. The third byte comes from `$2002` again. The leftover `$20` has nothing in its lower five bits, so with the three flags clear it reads `$00`.
+
+The flags are clear because the crash happens in line 62. Vblank ended before the picture started, and up to that line sprite 0 hasn't hit the background and no line has had more than eight sprites. With any of them set, the bytes would be different and the CPU would end up somewhere else.
 
 Out of all 256 possible values, only `$20` gets to the buttons.
 
-While the screen is being drawn, `$2004` returns the sprite byte the chip is looking at right then. The health bar is made of sprites at fixed heights, and one of them always sits at `$20`. This run crashes late in line 62. By then the chip has gone through all 64 sprites, and on every second dot it returns the height of the last one in the list, the `$20` piece. That is wider than earlier versions, which had to hit one sprite during the scan.
+While the screen is being drawn, `$2004` returns the sprite byte the chip is looking at right then. The health bar is made of sprites at fixed heights, and one of them always sits at `$20`. This run crashes late in line 62. By then the chip has gone through all 64 sprites, and on every second dot it returns the height of the last one in the list, the `$20` piece.
 
 ### 7. The buttons as code
 
@@ -118,10 +142,12 @@ RAM from `$0020` at that moment:
 
 | Address | Value | What it is |
 |---|---|---|
-| `$0020` to `$0022` | `FF 00 00` | camera screen `$FF` and two zeros. An unofficial instruction that does no harm |
+| `$0020` to `$0022` | `FF 00 00` | camera screen `$FF` and two zeros, run as `ISC $0000,X` |
 | `$0023` | `4C` | controller 1 now: Left, Select, Start |
 | `$0024` | `69` | controller 2 now: Left, Down, Start, A |
 | `$0025` | `C2` | controller 1 one frame earlier: Right, Left, B |
+
+`ISC` is an unofficial instruction that adds 1 to a byte and subtracts it from A. X is still `$0E`, so it changes `$000E` from `$00` to `$01`. Nothing in the ending uses that byte. Putting both `$000E` and `$00F5` back before the jump gives exactly the same ending and credits, checked over 5,600 frames.
 
 `4C 69 C2` is `JMP $C269`:
 
