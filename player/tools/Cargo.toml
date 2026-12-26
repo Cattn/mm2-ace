@@ -1,0 +1,15 @@
+[package]
+name = "player-tools"
+version = "0.1.0"
+edition = "2021"
+
+[dependencies]
+mm2emu = { path = "../../emu" }
+flate2 = "1"
+
+[profile.release]
+opt-level = 3
+debug = 1
+panic = "abort"
+
+[workspace]

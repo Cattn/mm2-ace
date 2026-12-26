@@ -1,0 +1,13 @@
+[package]
+name = "convert"
+version = "0.1.0"
+edition = "2021"
+
+[dependencies]
+player-tools = { path = "../tools" }
+mm2emu = { path = "../../emu" }
+
+[profile.release]
+opt-level = 3
+
+[workspace]

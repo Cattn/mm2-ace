@@ -5,6 +5,7 @@ A TAS of Rockman 2 (Japanese Mega Man 2) that jumps from Heat Man's stage straig
 - [How it works](docs/how-it-works.md)
 - [Testing](docs/testing.md)
 - [Credits](docs/credits.md)
+- [Video player](player/README.md), built on the same crash
 
 ## Watch it
 

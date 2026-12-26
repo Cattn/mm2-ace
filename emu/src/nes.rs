@@ -116,6 +116,8 @@ pub struct Nes {
     pub parity: u64,
     pub eval_shift: i32,
     pub eval_keep: bool,
+    pub nmi_fast: bool,
+    pub last7: u64,
 }
 
 impl Nes {
@@ -211,6 +213,8 @@ impl Nes {
             parity,
             eval_shift: 0,
             eval_keep: false,
+            nmi_fast: false,
+            last7: 0,
         };
         n.remap();
         n.tick(0);
@@ -910,9 +914,16 @@ impl Nes {
     fn ppu_read(&mut self, r: u16) -> u8 {
         match r {
             2 => {
-                let v = (self.status & 0xE0) | (self.ppu_bus & 0x1F);
+                let mut v = (self.status & 0xE0) | (self.ppu_bus & 0x1F);
                 self.w = false;
-                if self.line == 241 && self.dot == 0 {
+                if self.nmi_fast {
+                    if self.line == 240 && self.dot >= 336 || self.line == 241 && self.dot == 0 {
+                        self.suppress = true;
+                        if self.line == 241 || self.dot == 340 {
+                            v |= 0x80;
+                        }
+                    }
+                } else if self.line == 241 && self.dot == 0 {
                     self.suppress = true;
                 }
                 self.status &= 0x7F;
@@ -929,7 +940,11 @@ impl Nes {
                 self.ppu_bus
             }
             7 => {
-                let a = self.v & 0x3FFF;
+                if self.nmi_fast && self.cycles == self.last7 + 1 {
+                    return self.ppu_bus;
+                }
+                self.last7 = self.cycles;
+                let a = if self.nmi_fast && self.drawing() { self.live_v() & 0x3FFF } else { self.v & 0x3FFF };
                 let r = if a >= 0x3F00 {
                     let i = a as usize & if a & 3 == 0 { 0x0F } else { 0x1F };
                     self.ppu_buf = self.vram_read(a);
@@ -947,7 +962,49 @@ impl Nes {
         }
     }
 
+    pub fn drawing(&self) -> bool {
+        self.rendering() && (self.line < 240 || self.line == 261)
+    }
+
+    pub fn live_v(&self) -> u16 {
+        let mut c = self.dot + 1 + self.eval_shift as i16;
+        let mut v = self.v;
+        let mut over = false;
+        if c >= 341 {
+            c -= 341;
+            over = true;
+        }
+        let up = |v: u16| {
+            if v & 0x7000 != 0x7000 {
+                v + 0x1000
+            } else {
+                let y = (v & 0x03E0) >> 5;
+                let b = v & !0x7000 & !0x03E0;
+                if y == 29 { b ^ 0x0800 } else if y == 31 { b } else { b | (y + 1) << 5 }
+            }
+        };
+        if !over && self.dot < 256 && c >= 256 {
+            v = up(v);
+        }
+        let k = if over || c < 258 {
+            2 + (c.min(256) / 8) as u16
+        } else {
+            v = (v & !0x041F) | (self.t & 0x041F);
+            (c >= 328) as u16 + (c >= 336) as u16
+        };
+        let x = (v & 0x1F) + k;
+        let mut r = (v & !0x1F) | (x & 0x1F);
+        if x >> 5 & 1 != 0 {
+            r ^= 0x0400;
+        }
+        r
+    }
+
     fn inc_v(&mut self) {
+        if self.nmi_fast && self.drawing() {
+            self.inc_y();
+            return;
+        }
         self.v = (self.v + if self.ctrl & 4 != 0 { 32 } else { 1 }) & 0x7FFF;
     }
 
@@ -987,7 +1044,13 @@ impl Nes {
                         self.w = !self.w;
                     }
                     7 => {
-                        let a = self.v & 0x3FFF;
+                        let a = if self.nmi_fast && self.drawing() {
+                            let c = self.dot + 1 + self.eval_shift as i16;
+                            let v = self.live_v();
+                            if self.mask & 8 != 0 && !(257..=320).contains(&c) { 0x2000 | v & 0x0FFF } else { v & 0x3FFF }
+                        } else {
+                            self.v & 0x3FFF
+                        };
                         if a >= 0x3F00 {
                             let i = a as usize & 0x1F;
                             self.pal[i] = v & 0x3F;

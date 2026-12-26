@@ -194,9 +194,11 @@ impl Nes {
             self.read(0xFFFF);
             return;
         }
+        let c = self.cycles;
         let op = self.fetch();
         self.exec(op);
-        if self.prev_need_nmi || self.prev_run_irq {
+        let nmi = if self.nmi_fast && !(op & 0x1F == 0x10 && self.cycles == c + 3) { self.need_nmi } else { self.prev_need_nmi };
+        if nmi || self.prev_run_irq {
             self.interrupt(false);
         }
     }
@@ -207,7 +209,7 @@ impl Nes {
             0x00 => self.interrupt(true),
             0x20 => {
                 let l = self.fetch() as u16;
-                self.read(0x100 | self.s as u16);
+                self.read(if self.nmi_fast { self.pc } else { 0x100 | self.s as u16 });
                 self.push((self.pc >> 8) as u8);
                 self.push(self.pc as u8);
                 let h = self.fetch() as u16;
