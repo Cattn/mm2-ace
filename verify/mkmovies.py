@@ -39,10 +39,9 @@ def bk2(name, core, key, lines):
         z.writestr("Input Log.txt", "[Input]\r\nLogKey:" + key + "\r\n" + "\r\n".join(lines) + "\r\n[/Input]\r\n")
 
 
-tail = 600
 sub = [x.strip() for x in open(biz) if x.startswith("|")]
-bk2(out + "_subneshawk.bk2", "SubNESHawk", "#Reset Cycle|Power|Reset|" + keys, ["|    0,.." + x[3:] for x in sub] + ["|    0,..|........|........|"] * tail)
-frames = list(zip(a, b)) + [(0, 0)] * tail
+bk2(out + "_subneshawk.bk2", "SubNESHawk", "#Reset Cycle|Power|Reset|" + keys, ["|    0,.." + x[3:] for x in sub])
+frames = list(zip(a, b))
 bk2(out + ".bk2", "NesHawk", "#Power|Reset|" + keys, ["|..|%s|%s|" % (bk(x), bk(y)) for x, y in frames])
 head = ["version 3", "emuVersion 20600", "rerecordCount 0", "palFlag 0", "romFilename mm2", "romChecksum base64:" + md5, "guid 5D0C6C5E-0000-4000-8000-%012d" % (len(a) - 1), "fourscore 0", "microphone 0", "port0 1", "port1 1", "port2 0", "FDS 0", "NewPPU 1", "RAMInitOption %d" % (0 if default_ram else 2), "RAMInitSeed 0", "comment note " + note]
 with open(out + ".fm2", "w", newline="\n") as f:
