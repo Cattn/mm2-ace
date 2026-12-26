@@ -4,8 +4,11 @@ fn main() {
     let a: Vec<String> = std::env::args().skip(1).collect();
     let un = |h: &str| (0..h.len() / 2).map(|i| u8::from_str_radix(&h[i * 2..i * 2 + 2], 16).unwrap()).collect::<Vec<u8>>();
     let l: Vec<Vec<u8>> = std::fs::read_to_string(&a[0]).unwrap().lines().map(|x| un(x.trim())).collect();
-    let mut n = Nes::new(Rom::load(&mm2emu::rom_path()), 0, a.get(2).map_or(0, |x| x.parse().unwrap()), 1);
+    let mut n = Nes::new(Rom::load(&mm2emu::rom_path()), 0, a.get(2).map_or(0, |x| x.parse().unwrap()), 0);
     n.dmc_timer = 1014;
+    n.nmi_fast = true;
+    n.odd = false;
+    n.eval_shift = 3;
     mm2emu::default_ram(&mut n);
     n.log_on = true;
     let mut o = vec![];
@@ -17,7 +20,7 @@ fn main() {
         let f = n.frame;
         while n.frame == f {
             if n.pc == 0xC269 && n.ram[0x23] == 0x4C && ending.is_none() {
-                ending = Some((n.frame, o.len(), n.cycles));
+                ending = Some((i, n.log.len(), n.cycles));
             }
             n.step();
         }

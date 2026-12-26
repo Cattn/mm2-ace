@@ -833,8 +833,15 @@ impl Nes {
         v
     }
 
+    fn shift_now(&self) -> i32 {
+        match self.eval_shift {
+            9 => self.odd as i32,
+            x => x,
+        }
+    }
+
     fn oam_seen(&self) -> u8 {
-        let c = (self.dot as i32 + 1 + self.eval_shift).max(0) as usize;
+        let c = (self.dot as i32 + 1 + self.shift_now()).max(0) as usize;
         if c <= 64 || c == 341 {
             return 0xFF;
         }
@@ -983,7 +990,7 @@ impl Nes {
     }
 
     pub fn live_v(&self) -> u16 {
-        let mut c = self.dot + 1 + self.eval_shift as i16;
+        let mut c = self.dot + 1 + self.shift_now() as i16;
         let mut v = self.v;
         let mut over = false;
         if c >= 341 {
@@ -1061,7 +1068,7 @@ impl Nes {
                     }
                     7 => {
                         let a = if self.nmi_fast && self.drawing() {
-                            let c = self.dot + 1 + self.eval_shift as i16;
+                            let c = self.dot + 1 + self.shift_now() as i16;
                             let v = self.live_v();
                             if self.mask & 8 != 0 && !(257..=320).contains(&c) { 0x2000 | v & 0x0FFF } else { v & 0x3FFF }
                         } else {

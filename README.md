@@ -1,6 +1,6 @@
 # mm2-ace
 
-A TAS of Rockman 2 (Japanese Mega Man 2) that jumps from Heat Man's stage straight to the ending. It gets there 3:42 after power-on, with only controller input. The current published TAS is 23:39.
+A TAS of Rockman 2 (Japanese Mega Man 2) that jumps from Heat Man's stage straight to the ending. It gets there 3:23 after power-on, with only controller input. The current published TAS is 23:39.
 
 - [How it works](docs/how-it-works.md)
 - [Testing](docs/testing.md)
@@ -14,6 +14,8 @@ Use a Rockman 2 (Japan) ROM and one of these:
 - **BizHawk:** `movie/heat_ending_subneshawk.bk2` with the SubNESHawk core.
 - **Other accurate emulators:** `movie/heat_ending.fm2`. FCEUX goes out of sync.
 
-At 3:42 the screen turns into garbage for about a minute. That's the ending. The credits after it are clean.
+`movie/heat_ending_safer` is one frame longer and works on more power-on timings, but only in BizHawk (see [testing](docs/testing.md)).
 
-Made by Cattn. The first 2:47 is from [Shinryuu's published TAS](https://tasvideos.org/4410M).
+At 3:23 the screen turns into garbage for about a minute. That's the ending. The credits after it are clean.
+
+Made by Cattn. The first 2:46 is based on [Shinryuu's published TAS](https://tasvideos.org/4410M).

@@ -2,7 +2,8 @@ local path = os.getenv("MESEN_RUN")
 local l = {}
 for x in io.lines(path .. "pads.txt") do l[#l + 1] = x end
 local shift = tonumber(l[3] or "0")
-local total = tonumber(l[4] or "14000")
+local len = #l[1] // 2
+local total = tonumber(l[4] or len + 12000)
 local names = { "a", "b", "select", "start", "up", "down", "left", "right" }
 local out = io.open(path .. "log.txt", "w")
 local cram = emu.memType.nesInternalRam
@@ -41,10 +42,10 @@ emu.addEventCallback(function()
   end
 end, emu.eventType.inputPolled)
 emu.addMemoryCallback(function()
-  if f > 13000 then out:write(string.format("crash frame %d bytes %02X %02X %02X\n", f, emu.read(0x23, cram), emu.read(0x24, cram), emu.read(0x25, cram))) end
+  if f > len - 100 then out:write(string.format("crash frame %d bytes %02X %02X %02X\n", f, emu.read(0x23, cram), emu.read(0x24, cram), emu.read(0x25, cram))) end
 end, emu.callbackType.exec, 0x36A0)
 emu.addMemoryCallback(function()
-  if f > 13000 and not ending then ending = true out:write("ENDING jump frame " .. f .. "\n") end
+  if f > len - 100 and not ending then ending = true out:write("ENDING jump frame " .. f .. "\n") end
 end, emu.callbackType.exec, 0xC269)
 emu.addEventCallback(function()
   f = f + 1

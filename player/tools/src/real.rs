@@ -64,7 +64,7 @@ pub fn offset() -> u32 {
 
 pub fn before() -> &'static (Nes, usize, [Vec<u8>; 2]) {
     PRE.get_or_init(|| {
-        let l = crate::pads("movie/heat_ending.txt");
+        let l = crate::pads("player/data/run.txt");
         let mut n = Nes::new(Rom::load(&crate::rom_path()), 0, offset(), parity());
         n.dmc_timer = 1014;
         n.nmi_fast = true;

@@ -89,7 +89,7 @@ pub fn chain(off: u32, st: &St) -> Run {
 }
 
 pub fn chain_to(off: u32, st: &St, then: [u8; 6]) -> Run {
-    let l = crate::pads("movie/heat_ending.txt");
+    let l = crate::pads("player/data/run.txt");
     let mut r = Run::new(off);
     let s = &st.steps;
     for i in 0..l[0].len() - BACK {

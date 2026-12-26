@@ -25,13 +25,14 @@ fn main() {
                 n.dmc_timer = 1014;
                 default_ram(&mut n);
                 n.eval_keep = strict;
-                n.eval_shift = -(strict as i32);
+                n.eval_shift = if strict { 9 } else { 0 };
                 let (mut wall, mut back, mut crash, mut read, mut end) = (0u8, false, None, 0u8, false);
-                for i in 0..l[0].len() + 12 {
+                let len = l[0].len();
+                for i in 0..len + 12 {
                     n.pads = [l[0].get(i).copied().unwrap_or(0), l[1].get(i).copied().unwrap_or(0)];
                     let f = n.frame;
                     while n.frame == f && !n.jammed {
-                        if i > 13000 {
+                        if i + 100 > len {
                             if n.pc == 0x36A0 && crash.is_none() {
                                 crash = Some((n.line, n.dot, n.ram[0x6C0]));
                             }
@@ -47,11 +48,11 @@ fn main() {
                         }
                         n.step();
                     }
-                    if i == 11400 {
+                    if i + 1000 == len {
                         wall = n.ram[0x14];
                     }
-                    back |= i > 11400 && i < 13340 && n.ram[0x20] >= 0xF0 && n.ram[0x6C0] > 0;
-                    if end || n.jammed || (i > 13000 && n.pc == 0xFFE0) {
+                    back |= i + 1000 > len && i + 26 < len && n.ram[0x20] >= 0xF0 && n.ram[0x6C0] > 0;
+                    if end || n.jammed || (i + 100 > len && n.pc == 0xFFE0) {
                         break;
                     }
                 }

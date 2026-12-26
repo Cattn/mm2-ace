@@ -1,6 +1,6 @@
 # Video player
 
-Plays a video with sound inside Rockman 2, using only controller input from power-on. It uses the same crash as the main run, but goes on to run a small video player instead of jumping to the ending. The picture and sound data then come in through the two controllers.
+Plays a video with sound inside Rockman 2, using only controller input from power-on. It uses the same glitch as the main run, with its own inputs up to the crash (`data/run.txt`), and goes on to run a small video player instead of jumping to the ending. The picture and sound data then come in through the two controllers.
 
 `demo/shapes.bk2` is a short example, made from `demo/shapes.mp4`.
 
