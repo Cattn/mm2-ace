@@ -118,6 +118,7 @@ pub struct Nes {
     pub eval_keep: bool,
     pub nmi_fast: bool,
     pub last7: u64,
+    pub strobe_next: Option<bool>,
 }
 
 impl Nes {
@@ -215,6 +216,7 @@ impl Nes {
             eval_keep: false,
             nmi_fast: false,
             last7: 0,
+            strobe_next: None,
         };
         n.remap();
         n.tick(0);
@@ -634,6 +636,10 @@ impl Nes {
     #[inline]
     fn cyc_end(&mut self) {
         self.tick(3 - PRE_DOTS);
+        if self.strobe_next.is_some() && self.dmc_timer & 1 == 1 {
+            let n = self.strobe_next.take().unwrap();
+            self.set_strobe(n);
+        }
         self.prev_need_nmi = self.need_nmi;
         if !self.prev_nmi_line && self.nmi_line {
             self.need_nmi = true;
@@ -962,6 +968,16 @@ impl Nes {
         }
     }
 
+    fn set_strobe(&mut self, n: bool) {
+        if self.strobe && !n {
+            self.polls += 1;
+            self.shift = [0; 2];
+            self.latch = self.pads;
+            self.next_rec(1);
+        }
+        self.strobe = n;
+    }
+
     pub fn drawing(&self) -> bool {
         self.rendering() && (self.line < 240 || self.line == 261)
     }
@@ -1095,13 +1111,11 @@ impl Nes {
             }
             0x4016 => {
                 let n = v & 1 != 0;
-                if self.strobe && !n {
-                    self.polls += 1;
-                    self.shift = [0; 2];
-                    self.latch = self.pads;
-                    self.next_rec(1);
+                if self.nmi_fast {
+                    self.strobe_next = Some(n);
+                } else {
+                    self.set_strobe(n);
                 }
-                self.strobe = n;
             }
             0x4017 => {
                 self.fc_mode5 = v & 0x80 != 0;

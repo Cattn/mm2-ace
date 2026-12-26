@@ -1,4 +1,5 @@
 mod music;
+mod pcm;
 mod video;
 use video::*;
 
@@ -15,10 +16,15 @@ fn main() {
     let ahead = opt("--ahead").map_or(8, |x| x.parse().unwrap());
     let clip = load(&ffmpeg, file, &look, start, secs);
     println!("{} pictures at {} fps", clip.frames.len(), clip.fps);
-    let p = schedule(&clip, opt("--tiles").map_or(player_tools::player::TILES, |x| x.parse().unwrap()), ahead, !has("--no-swap"));
+    let kind = if has("--mute") { "off".to_string() } else { opt("--sound").unwrap_or("song".into()) };
+    let song = kind == "song";
+    let mode = if song { player_tools::player::VOICE } else { player_tools::player::CHIP };
+    let p = schedule(&clip, opt("--tiles").map_or(mode.tiles, |x| x.parse().unwrap()), ahead, !has("--no-swap"));
     println!("{} NES frames, wrong pixels mean {:.3}% worst {:.2}%, free tile slots {:.0}%", p.tiles.len(), p.wrong * 100.0, p.worst * 100.0, p.idle * 100.0);
     let n = p.tiles.len();
-    let regs = if has("--mute") { music::silent(n) } else {
+    let rel = if song { player_tools::make::rhythm("player/data/loop.txt", &mode) } else { vec![] };
+    let track = if song { Some(pcm::make(&pcm::sound(&ffmpeg, file, start, secs), n, &rel, player_tools::make::FRAME)) } else { None };
+    let regs = if kind != "chip" { music::silent(n) } else {
         let t = std::time::Instant::now();
         let s = music::sound(&ffmpeg, file, start, secs);
         if s.0.is_empty() { music::silent(n) } else {
@@ -32,7 +38,7 @@ fn main() {
         }
     };
     if let Some(f) = opt("--wav") {
-        let v = music::play(&regs, RATE);
+        let v = match &track { Some(t) => pcm::play(t, &rel, player_tools::make::FRAME), None => music::play(&regs, RATE) };
         let mut b: Vec<u8> = vec![];
         let len = v.len() as u32 * 2;
         b.extend(b"RIFF"); b.extend((36 + len).to_le_bytes()); b.extend(b"WAVEfmt "); b.extend(16u32.to_le_bytes()); b.extend([1, 0, 1, 0]);
@@ -42,31 +48,39 @@ fn main() {
     }
     if let Some(f) = opt("--preview") { let mut o = vec![]; for s in &p.shown { o.extend(picture(s)); } std::fs::write(f, o).unwrap(); }
     let mask = |k: usize| if p.flip[k] { u64::MAX } else { 0 };
+    let order = mode.order();
+    let half = mode.tiles / 2;
     let mut o = vec![];
-    for (k, t) in p.tiles.iter().enumerate() {
-        for i in 0..player_tools::player::TILES {
-            let (c, v) = t.get(i).copied().unwrap_or((0, p.shown[k][0]));
-            o.extend(player_tools::player::address(c + 32).to_be_bytes());
-            o.extend((v ^ mask(k)).to_be_bytes());
+    for k in 0..n + 30 {
+        let q = k.min(n - 1);
+        let tile = |g: usize| -> [u8; 10] {
+            let (c, v) = if k < n { p.tiles[k].get(g).copied() } else { None }.unwrap_or((0, p.shown[q][0]));
+            let mut b = [0u8; 10];
+            b[..2].copy_from_slice(&player_tools::player::address(c + 32).to_be_bytes());
+            b[2..].copy_from_slice(&(v ^ mask(q)).to_be_bytes());
+            b
+        };
+        let mut last = if k < n { regs[k] } else { music::silent(1)[0] };
+        if p.flip[q] { last[5] |= 0x80; }
+        let mut side = vec![0u8; mode.groups];
+        let mut wave: &[u8] = &[];
+        if let Some(t) = &track {
+            wave = &t.waves[q];
+            let later = &wave[mode.groups * mode.samples..];
+            let (v, r) = if k < n { t.noise[k] } else { (0, 2) };
+            side[half..half + 6].copy_from_slice(&[0x30 | v, r, if p.flip[q] { 0x30 } else { 0x0F }, if p.flip[q] { 8 } else { 0 }, later[0], later[half + 1]]);
+            for x in 0..half { side[half - 1 - x] = later[1 + x]; }
         }
-        let mut g = regs[k];
-        if p.flip[k] { g[5] |= 0x80; }
-        o.extend(g);
-    }
-    let mut quiet = music::silent(1)[0];
-    if p.flip[n - 1] { quiet[5] |= 0x80; }
-    for _ in 0..30 {
-        for _ in 0..player_tools::player::TILES {
-            o.extend(player_tools::player::address(32).to_be_bytes());
-            o.extend((p.shown[n - 1][0] ^ mask(n - 1)).to_be_bytes());
+        for g in 0..mode.groups {
+            let b = if g < mode.tiles { tile(g) } else { last };
+            for x in &order { o.push(match x { Err(j) => wave[g * mode.samples + j], Ok(10) => side[g], Ok(a) => b[*a] }); }
         }
-        o.extend(quiet);
     }
     if let Some(f) = opt("--stream") { std::fs::write(f, &o).unwrap(); }
     if let Some(f) = a.get(1).filter(|x| x.ends_with(".bk2")) {
-        let r = player_tools::make::build("player/data/loop.txt", &o);
+        let (r, _) = player_tools::make::build("player/data/loop.txt", &mode, &o);
         player_tools::bk2::write(f, r.recs.iter().map(|x| x.0), "Rockman 2 video player. Controller input only, from power-on.");
         std::fs::write(format!("{f}.ram"), &r.n.ram[..]).unwrap();
-        println!("{f}: {} input records, {} frames, {:.1} KB of video and sound per second", r.recs.len(), r.n.frame, player_tools::player::RECS as f64 * 10.0 * RATE / 1000.0);
+        println!("{f}: {} input records, {} frames, {:.1} KB of video and sound per second", r.recs.len(), r.n.frame, mode.frame() as f64 * RATE / 1000.0);
     }
 }

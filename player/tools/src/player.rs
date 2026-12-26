@@ -1,11 +1,8 @@
 use crate::asm::Asm;
 
-pub const TILES: usize = 41;
-pub const RECS: usize = TILES + 1;
-pub const FIRST: usize = 8;
-pub const TOP: usize = 23;
 pub const BUF: u16 = 0x0600;
-pub const PAGE_A: usize = 25;
+pub const CTRL: u16 = 0x0100;
+pub const SIDE: u8 = 0x80;
 pub const FLIP: u8 = 0xC0;
 
 pub fn to_pad(b: u8) -> u8 {
@@ -50,50 +47,109 @@ pub fn stage1(org: u16, entry: u16) -> Vec<u8> {
     a.done()
 }
 
-fn read_record(a: &mut Asm) {
-    for p in 0..5u16 {
-        a.imm(0xA9, 1);
-        a.abs(0x8D, 0x4016);
-        a.one(0x4A);
-        a.abs(0x8D, 0x4016);
-        for q in 0..2u16 {
-            a.abs(0xAD, 0x4016 + q);
-            for _ in 0..7 {
-                a.one(0x0A);
-                a.abs(0x4D, 0x4016 + q);
-            }
-            a.label(&format!("st{}", p * 2 + q));
-            a.abs(0x99, BUF + p * 2 + q);
-        }
-    }
-}
 
-fn upload(a: &mut Asm, name: &str, base: u16, limit: u8) {
-    a.label(name);
-    for i in 0..10u16 {
-        a.abs(0xBD, base + i);
-        a.abs(0x8D, if i < 2 { 0x2006 } else { 0x2007 });
-    }
-    a.one(0x8A);
-    a.one(0x18);
-    a.imm(0x69, 10);
-    a.one(0xAA);
-    if limit == 0 {
-        a.zp(0xE4, 0x14);
-    } else {
-        a.imm(0xE0, limit);
-    }
-    a.br(0xD0, name);
-}
-
-pub struct Timing {
+#[derive(Clone, Copy, Debug)]
+pub struct Mode {
+    pub samples: usize,
+    pub groups: usize,
+    pub visible: usize,
+    pub tiles: usize,
+    pub early: usize,
+    pub split: usize,
+    pub spot: u32,
     pub on: u32,
-    pub split: u32,
+    pub start: u32,
     pub off: u32,
 }
 
-pub fn player(t: &Timing) -> (Vec<u8>, u16, u16) {
+pub const CHIP: Mode = Mode { samples: 0, groups: 45, visible: 45, tiles: 44, early: 10, split: 24, spot: 3, on: 3157, start: 12, off: 360 };
+pub const VOICE: Mode = Mode { samples: 3, groups: 34, visible: 33, tiles: 34, early: 0, split: 17, spot: 7, on: 3154, start: 30, off: 0 };
+
+impl Mode {
+    pub fn arrays(&self) -> usize { if self.samples > 0 { 11 } else { 10 } }
+    pub fn bytes(&self) -> usize { self.arrays() + self.samples }
+    pub fn frame(&self) -> usize { self.bytes() * self.groups }
+    pub fn base(&self, i: usize) -> u16 { if self.samples > 0 && i > 7 { SIDE as u16 + ((i - 8) * self.groups) as u16 } else { BUF + (i * self.groups) as u16 } }
+    pub fn order(&self) -> Vec<Result<usize, usize>> {
+        let picks = self.picks();
+        let (mut low, mut high, mut k) = (0, 8, 0);
+        (0..self.bytes()).map(|i| {
+            if picks.contains(&i) { k += 1; return Err(k - 1); }
+            if picks.contains(&(i ^ 1)) && high < 11 { high += 1; return Ok(high - 1); }
+            low += 1;
+            Ok(low - 1)
+        }).collect()
+    }
+    pub fn picks(&self) -> Vec<usize> {
+        if self.samples == 0 { vec![] } else { vec![3, 8, 13] }
+    }
+    pub fn side(&self) -> usize { self.tiles / 2 }
+}
+
+pub struct Made {
+    pub image: Vec<u8>,
+    pub entry: u16,
+    pub lit: u16,
+    pub test: u16,
+    pub cut: u16,
+    pub dark: u16,
+    pub waves: Vec<u16>,
+}
+
+fn group(a: &mut Asm, m: &Mode, waves: &mut Vec<u16>) -> (u32, u32) {
+    let n = m.bytes();
+    let picks = m.picks();
+    let c0 = a.cycles;
+    let total = n as u32 / 2 * 6 + n as u32 * 46 + m.arrays() as u32 * 5 - 3 * (picks.len() > 0) as u32 + picks.len() as u32 * 6 + 18;
+    let gap = if picks.is_empty() { 0 } else { total / picks.len() as u32 };
+    let mut due: Option<u32> = None;
+    let mut first = 0;
+    let order = m.order();
+    let mut spot = 0;
+    let mut k = 0;
+    let tick = |a: &mut Asm, due: &mut Option<u32>, w: &mut Vec<u16>| {
+        if let Some(d) = *due { if a.cycles - c0 >= d { w.push(a.here()); a.abs(0x8C, 0x4011); *due = None; } }
+    };
+    for i in 0..n {
+        if i % 2 == 0 { a.abs(0xCE, 0x4016); a.cycles += 2; tick(a, &mut due, waves); }
+        let port = 0x4016 + (i % 2) as u16;
+        a.abs(0xAD, port);
+        tick(a, &mut due, waves);
+        for _ in 0..7 {
+            a.one(0x0A);
+            a.abs(0x4D, port);
+            tick(a, &mut due, waves);
+        }
+        match order[i] {
+            Err(_) => {
+                assert!(due.is_none());
+                a.one(0xA8);
+                let t = a.cycles - c0;
+                if k == 0 { first = t; }
+                due = Some(first + gap * k);
+                k += 1;
+            }
+            Ok(x) => { let b = m.base(x); if b < 256 { a.raw(&[0x95, b as u8]); a.cycles += 4; } else { a.abs(0x9D, b); } }
+        }
+        tick(a, &mut due, waves);
+        if i == m.spot as usize {
+            a.abs(0xBD, CTRL);
+            a.label("cut");
+            a.abs(0x8D, 0x2000);
+            spot = a.cycles - c0;
+        }
+    }
+    if due.is_some() { waves.push(a.here()); a.abs(0x8C, 0x4011); }
+    (a.cycles - c0, spot)
+}
+
+pub fn player(m: &Mode) -> Made {
     let mut a = Asm::new(0x0200);
+    let mut waves = vec![];
+    let voice = m.samples > 0;
+    let q = |i: usize| m.base(10) as u8 + (m.side() + i) as u8;
+    let sr = |i: usize| m.base(i) + m.groups as u16 - 1;
+    let half = (m.tiles / 2) as u16;
     a.label("go");
     a.jmp(0x20, "clear");
     a.abs(0xAD, 0x2002);
@@ -103,126 +159,131 @@ pub fn player(t: &Timing) -> (Vec<u8>, u16, u16) {
     a.imm(0xA9, 0x80);
     a.abs(0x8D, 0x2000);
     a.zp(0x46, 0x67);
-
+    a.imm(0xA2, 0);
     a.label("frame");
-    a.imm(0xA9, 0);
-    a.one(0xAA);
-    a.abs(0x8D, 0x2001);
-    a.imm(0xA9, (FIRST * 10) as u8);
-    a.zp(0x85, 0x14);
-    a.jmp(0x20, "ua");
-    let sr = BUF + 0x100 + (RECS as u16 - 1 - PAGE_A as u16) * 10;
-    for (i, r) in [(0u16, 0x4000u16), (1, 0x4002), (2, 0x4004), (3, 0x4006), (4, 0x400A), (5, 0x400C), (6, 0x400E)] {
-        a.abs(0xAD, sr + i);
-        a.abs(0x8D, r);
+    if voice {
+        for (i, r) in [(0usize, 0x400Cu16), (1, 0x400E)] { a.zp(0xA5, q(i)); a.abs(0x8D, r); }
+        a.zp(0xA4, q(4));
+        waves.push(a.here());
+        a.abs(0x8C, 0x4011);
+        a.imm(0xA2, half as u8 - 1);
+    } else {
+        a.imm(0xA2, 0);
+        a.imm(0xA9, (m.early / 2) as u8);
+        a.zp(0x85, 0x14);
+        a.jmp(0x20, "up");
+        for (i, r) in [(0usize, 0x4000u16), (1, 0x4002), (2, 0x4004), (3, 0x4006), (4, 0x400A), (6, 0x400E)] { a.abs(0xAD, sr(i)); a.abs(0x8D, r); }
+        for (i, r, z) in [(7usize, 0x4003u16, 16), (8, 0x4007, 17), (9, 0x400B, 18)] {
+            a.abs(0xAD, sr(i));
+            a.zp(0xC5, z);
+            let l = format!("k{z}");
+            a.br(0xF0, &l);
+            a.zp(0x85, z);
+            if z == 18 { a.abs(0x8D, 0x4008); }
+            a.abs(0x8D, r);
+            a.label(&l);
+        }
+        a.imm(0xA0, 0x0F);
+        a.zp(0x84, 19);
+        a.imm(0xA0, 0);
+        a.zp(0x84, 21);
+        a.abs(0xAD, sr(5));
+        a.abs(0x8D, 0x400C);
+        a.br(0x10, "same");
+        a.imm(0xA0, 0x30);
+        a.zp(0x84, 19);
+        a.imm(0xA0, 8);
+        a.zp(0x84, 21);
+        a.label("same");
     }
-    for (i, r, m) in [(7u16, 0x4003u16, 16), (8, 0x4007, 17), (9, 0x400B, 18)] {
-        a.abs(0xAD, sr + i);
-        a.zp(0xC5, m);
-        let l = format!("k{m}");
-        a.br(0xF0, &l);
-        a.zp(0x85, m);
-        if m == 18 { a.abs(0x8D, 0x4008); }
-        a.abs(0x8D, r);
-        a.label(&l);
-    }
-    a.imm(0xA2, 0x0F);
-    a.imm(0xA0, 0);
-    a.abs(0xAD, sr + 5);
-    a.br(0x10, "same");
-    a.imm(0xA2, 0x30);
-    a.imm(0xA0, 8);
-    a.label("same");
-    a.zp(0x86, 19);
-    a.zp(0x84, 21);
     a.label("sync");
     a.zp(0xA5, 0x67);
     a.br(0xF0, "sync");
     let c0 = a.cycles;
-    a.imm(0xA9, 0);
-    a.zp(0x85, 0x67);
-    a.imm(0xA2, (FIRST * 10) as u8);
-    a.imm(0xA9, (PAGE_A * 10) as u8);
-    a.zp(0x85, 0x14);
-    a.jmp(0x20, "ua");
-    let one = |n: usize| (n * 94 - 1 + 6) as u32;
-    a.cycles += one(PAGE_A - FIRST);
-    a.imm(0xA2, 0);
-    let c1 = a.cycles;
-    upload(&mut a, "ub", BUF + 0x100, ((TILES - PAGE_A) * 10) as u8);
-    a.cycles = c1 + ((TILES - PAGE_A) * 93 - 1) as u32;
+    a.zp(0x46, 0x67);
+    a.cycles += 0;
+    if !voice { a.imm(0xA9, half as u8); a.zp(0x85, 0x14); }
+    a.jmp(0x20, "up");
+    let its = ((m.tiles - m.early) / 2) as u32;
+    a.cycles += its * if voice { 173 } else { 168 } - 1 + 6;
     a.imm(0xA9, 0x80);
     a.abs(0x8D, 0x2000);
     a.imm(0xA9, 0x3F);
     a.abs(0x8D, 0x2006);
     a.imm(0xA9, 0);
     a.abs(0x8D, 0x2006);
-    a.zp(0xA5, 19);
+    if voice { a.zp(0xA5, q(2)); } else { a.zp(0xA5, 19); }
     a.abs(0x8D, 0x2007);
-    a.zp(0xA5, 21);
+    if voice { a.zp(0xA5, q(3)); } else { a.zp(0xA5, 21); }
     a.abs(0x8D, 0x2006);
     a.imm(0xA9, 8);
     a.abs(0x8D, 0x2005);
     a.imm(0xA9, 0);
     a.abs(0x8D, 0x2005);
+    if voice {
+        a.zp(0xA4, q(5));
+        waves.push(a.here());
+        a.abs(0x8C, 0x4011);
+    }
+    a.label("test");
+    a.abs(0xCE, 0x4016);
+    a.cycles += 2;
+    a.abs(0xAD, 0x4016);
+    a.one(0x4A);
+    a.br(0xB0, "even");
+    a.label("even");
     a.imm(0xA9, 0x20);
     a.imm(0xA0, 0x0A);
     let done = a.cycles - c0 + 8;
-    assert!(t.on >= done + 2, "render on at {} but busy until {done}", t.on);
-    let pad = t.on - done;
-    delay(&mut a, pad);
+    assert!(m.on >= done + 2, "render on at {} but busy until {done}", m.on);
+    delay(&mut a, m.on - done);
     a.abs(0x8D, 0x2006);
     a.label("lit");
     a.abs(0x8C, 0x2001);
-    let s0 = a.cycles - c0;
-    a.imm(0xA0, 0);
-    a.imm(0xA9, (TOP * 10) as u8);
+    a.imm(0xA9, m.visible as u8);
     a.zp(0x85, 0x14);
+    if m.start > 0 { delay(&mut a, m.start); }
+    a.imm(0xA2, 0);
     a.jmp(0x20, "rd");
-    let rd = |n: usize| (n * 584 - 1 + 6) as u32;
-    a.cycles += rd(TOP);
-    a.imm(0xA9, 0x90);
-    let d = a.cycles - c0 + 4;
-    assert!(t.split >= d + 2, "split at {} busy until {d}", t.split);
-    delay(&mut a, t.split - d);
-    a.abs(0x8D, 0x2000);
-    a.imm(0xA9, (PAGE_A * 10) as u8);
-    a.zp(0x85, 0x14);
-    a.jmp(0x20, "rd");
-    a.cycles += rd(PAGE_A - TOP);
-    a.imm(0xA9, (BUF >> 8) as u8 + 1);
-    a.jmp(0x20, "setpage");
-    a.cycles += 46;
-    a.imm(0xA0, 0);
-    a.imm(0xA9, ((RECS - PAGE_A) * 10) as u8);
-    a.zp(0x85, 0x14);
-    a.jmp(0x20, "rd");
-    a.cycles += rd(RECS - PAGE_A);
-    a.imm(0xA9, (BUF >> 8) as u8);
-    a.jmp(0x20, "setpage");
-    a.cycles += 46;
-    let e = a.cycles - c0 + 3 + 8;
-    assert!(t.off >= e + 2, "off at {} busy until {e}", t.off);
-    delay(&mut a, t.off - e);
+    if m.off > 0 { delay(&mut a, m.off); }
+    a.imm(0xA9, 0);
+    a.label("dark");
+    a.abs(0x8D, 0x2001);
+    if m.groups > m.visible {
+        a.imm(0xA9, m.groups as u8);
+        a.abs(0x8D, 0x0014);
+        a.jmp(0x20, "rd");
+    }
     a.jmp(0x4C, "frame");
-    let _ = s0;
 
-    upload(&mut a, "ua", BUF, 0);
+    a.label("up");
+    if voice {
+        a.raw(&[0xB4, m.base(10) as u8]);
+        waves.push(a.here());
+        a.abs(0x8C, 0x4011);
+    }
+    for t in 0..2 {
+        for i in 0..10 {
+            let b = m.base(i) + t * half;
+            if b < 256 { a.raw(&[0xB5, b as u8]); } else { a.abs(0xBD, b); }
+            a.abs(0x8D, if i < 2 { 0x2006 } else { 0x2007 });
+        }
+    }
+    if voice {
+        a.one(0xCA);
+        a.br(0x10, "up");
+    } else {
+        a.one(0xE8);
+        a.zp(0xE4, 0x14);
+        a.br(0xD0, "up");
+    }
     a.one(0x60);
     a.label("rd");
-    read_record(&mut a);
-    a.one(0x98);
-    a.one(0x18);
-    a.imm(0x69, 10);
-    a.one(0xA8);
-    a.zp(0xC4, 0x14);
+    let (len, spot) = group(&mut a, m, &mut waves);
+    a.one(0xE8);
+    assert!(len % 2 == 0);
+    a.zp(0xE4, 0x14);
     a.fix_far("rd");
-    a.one(0x60);
-    a.label("setpage");
-    for i in 0..10 {
-        let l = a.at(&format!("st{i}")) + 2;
-        a.abs(0x8D, l);
-    }
     a.one(0x60);
     a.label("clear");
     a.imm(0xA9, 0);
@@ -235,7 +296,9 @@ pub fn player(t: &Timing) -> (Vec<u8>, u16, u16) {
     a.zp(0x85, 16);
     a.zp(0x85, 17);
     a.zp(0x85, 18);
+    if voice { a.imm(0xA9, 0x0F); a.zp(0x85, q(2)); a.imm(0xA9, 0x30); a.zp(0x85, q(0)); a.imm(0xA9, 0); a.zp(0x85, q(3)); a.zp(0x85, q(4)); a.zp(0x85, q(5)); }
     a.one(0x60);
+    println!("player: {} samples and {} bytes per group, {} cycles, cut at {}, code {} bytes, busy until {done} of {}", m.samples, m.bytes(), len + 10, spot, a.b.len(), m.on);
     assert!(a.b.len() <= 0x400, "code {} bytes", a.b.len());
     a.raw(&vec![0; 0x400 - a.b.len()]);
     a.label("entry");
@@ -319,14 +382,25 @@ pub fn player(t: &Timing) -> (Vec<u8>, u16, u16) {
     a.abs(0x8D, 0x400F);
     a.imm(0xA9, 0x0F);
     a.abs(0x8D, 0x4015);
+    a.imm(0xA2, 0);
+    a.label("ct");
+    a.jmp(0xBD, "ctab");
+    a.abs(0x9D, CTRL);
+    a.one(0xE8);
+    a.imm(0xE0, m.groups as u8);
+    a.br(0xD0, "ct");
     a.jmp(0x4C, "go");
+    a.label("ctab");
+    let c: Vec<u8> = (0..m.groups).map(|g| if g < m.split { 0x80 } else { 0x90 }).collect();
+    a.raw(&c);
     a.label("pal");
     for _ in 0..2 { a.raw(&[0x0F, 0x30, 0x0F, 0x30, 0x0F, 0x0F, 0x30, 0x30, 0x0F, 0x0F, 0x30, 0x0F, 0x0F, 0x30, 0x0F, 0x0F]); }
-    let (entry, lit) = (a.at("entry"), a.at("lit"));
-    let mut b = a.done();
-    assert!(b.len() <= 0x600, "setup {} bytes", b.len() - 0x400);
-    b.resize(0x600, 0);
-    (b, entry, lit)
+    let at = |a: &Asm, l: &str| a.at(l);
+    let (entry, lit, test, cut, dark) = (at(&a, "entry"), at(&a, "lit"), at(&a, "test"), at(&a, "cut"), at(&a, "dark"));
+    let mut image = a.done();
+    assert!(image.len() <= 0x600, "setup {} bytes", image.len() - 0x400);
+    image.resize(0x600, 0);
+    Made { image, entry, lit, test, cut, dark, waves }
 }
 
 fn delay(a: &mut Asm, n: u32) {

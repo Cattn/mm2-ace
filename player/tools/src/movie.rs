@@ -8,8 +8,9 @@ pub struct Run {
     seen: usize,
     pub quiet: bool,
     pub polls: usize,
-    pub watch: u16,
-    pub seen_at: Vec<(i16, i16)>,
+    pub marks: Vec<u16>,
+    pub hits: Vec<(u16, u64, i16, i16)>,
+    pub test: u16,
 }
 
 impl Run {
@@ -24,10 +25,10 @@ impl Run {
             n.ram[i] = if i & 4 != 0 { 0xFF } else { 0 };
         }
         n.log_on = true;
-        Run { n, recs: vec![], rams: vec![], seen: 0, quiet: false, polls: 0, watch: 0, seen_at: vec![] }
+        Run { n, recs: vec![], rams: vec![], seen: 0, quiet: false, polls: 0, marks: vec![], hits: vec![], test: 0 }
     }
     pub fn step(&mut self) {
-        if self.n.pc == self.watch && self.watch != 0 { self.seen_at.push((self.n.line as i16, self.n.dot as i16)); }
+        if !self.marks.is_empty() && self.n.pc < 0x800 && self.marks.contains(&self.n.pc) { self.hits.push((self.n.pc, self.n.cycles, self.n.line as i16, self.n.dot as i16)); }
         self.n.step();
         if self.n.log.len() > self.seen {
             let h = if self.quiet { 0 } else { self.n.ram_hash() };
@@ -60,6 +61,14 @@ impl Run {
         let k = self.polls;
         while self.polls == k {
             assert!(!self.n.jammed && self.n.pc != 0xFFE0, "stopped at {:04X} frame {}", self.n.pc, self.n.frame);
+            if self.test != 0 && self.n.pc == self.test {
+                self.n.pads = [0xFE; 2];
+                self.step();
+                self.step();
+                self.n.pads = p;
+                self.polls = k;
+                continue;
+            }
             self.step();
         }
     }
